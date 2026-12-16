@@ -130,7 +130,28 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 
 <section id="owner" class="page"><h2 class="section-title">👑 Панель владельца</h2><div class="hero"><h1>OWNER CONTROL</h1><p>Управление платформой Clickers EDEO.</p><span class="pill">Проверка доступа включена</span></div>
  <div class="card" id="ownerRewardPanel"><h3>🎁 Выдать награду всем игрокам</h3><input id="grantTitle" placeholder="Название награды"><textarea id="grantDescription" placeholder="Описание подарка"></textarea><label>Монеты каждому игроку</label><input id="grantCoins" type="number" min="0" max="1000000" value="100"><button class="btn" onclick="ownerGrantAll()">Выдать всем</button><div id="grantMsg" class="msg"></div></div><div class="card"><h3>Мои не забранные подарки</h3><div id="pendingOwnerList">Загрузка...</div></div><div class="card"><h3>Пользователи и роли</h3><div id="userList">Загрузка...</div></div>
- <div class="card"><h3>Опубликовать новость</h3><input id="newsTitle" placeholder="Заголовок новости"><textarea id="newsContent" placeholder="Текст новости"></textarea><button class="btn" onclick="publishNews()">Опубликовать</button><div id="ownerNewsMsg" class="msg"></div></div>
+ 
+<div class="card">
+<h3>👑 Управление игроком по email</h3>
+<input id="adminEmail" type="email" placeholder="Email игрока">
+<select id="adminRole">
+<option value="player">Player</option><option value="helper">Helper</option>
+<option value="moderator">Moderator</option><option value="admin">Admin</option>
+<option value="owner">Owner</option>
+</select>
+<button class="btn" onclick="adminSetRole()">Выдать должность</button>
+<hr>
+<input id="adminCoins" type="number" min="0" placeholder="Количество монет">
+<button class="btn" onclick="adminGiveCoins(false)">Выдать монеты игроку</button>
+<button class="btn secondary" onclick="adminGiveCoins(true)">Выдать монеты всем</button>
+<hr>
+<input id="adminGiftTitle" placeholder="Название подарка">
+<textarea id="adminGiftDescription" placeholder="Описание подарка"></textarea>
+<input id="adminGiftCoins" type="number" min="0" placeholder="Монеты в подарке">
+<button class="btn" onclick="adminGiftEmail()">Подарок игроку по email</button>
+<div id="adminMsg" class="msg"></div>
+</div>
+<div class="card"><h3>Опубликовать новость</h3><input id="newsTitle" placeholder="Заголовок новости"><textarea id="newsContent" placeholder="Текст новости"></textarea><button class="btn" onclick="publishNews()">Опубликовать</button><div id="ownerNewsMsg" class="msg"></div></div>
  <div class="card"><h3>Добавить ссылку поддержки / доната</h3><input id="linkTitle" placeholder="Название ссылки"><input id="linkUrl" placeholder="https://..."><button class="btn" onclick="addLink()">Добавить ссылку</button><div id="ownerLinkMsg" class="msg"></div></div>
 </section>
 <footer>CLICKERS EDEO · COMMUNITY PLATFORM</footer>
@@ -314,6 +335,105 @@ loadApp=async function(){
  else if($('dailyButton')){$('dailyButton').disabled=false}
 };
 setInterval(refreshChat,5000);
+
+
+// CLICKERS EDEO TOP SYSTEM
+async function loadChat(){
+ const box=$('chatMessages');
+ const {data,error}=await db.from('chat_messages').select('id,user_id,message,created_at').order('created_at',{ascending:true}).limit(100);
+ if(error){box.textContent='Ошибка чата: '+error.message;return}
+ const ids=[...new Set((data||[]).map(x=>x.user_id))];
+ let names={};
+ if(ids.length){
+  const r=await db.from('profiles').select('id,username').in('id',ids);
+  (r.data||[]).forEach(x=>names[x.id]=x.username);
+ }
+ box.innerHTML=(data||[]).map(x=>'<div class="chatmsg"><small>'+esc(names[x.user_id]||'Игрок')+'</small>'+esc(x.message||'')+'</div>').join('')||'Сообщений пока нет.';
+ box.scrollTop=box.scrollHeight;
+}
+async function sendMessage(){
+ const text=$('chatInput').value.trim();
+ if(!text)return;
+ if(text.length>500)return msg('chatMsg','Максимум 500 символов.');
+ const {error}=await db.from('chat_messages').insert({user_id:user.id,message:text});
+ if(error)return msg('chatMsg','Ошибка отправки: '+error.message);
+ $('chatInput').value='';
+ msg('chatMsg','Отправлено');
+ await loadChat();
+}
+async function refreshChat(){if($('chat')?.classList.contains('active'))await loadChat();}
+async function loadRating(){
+ const box=$('ratingList');
+ const {data,error}=await db.from('game_stats').select('user_id,coins,clicks').order('coins',{ascending:false}).limit(100);
+ if(error){box.textContent='Ошибка рейтинга: '+error.message;return}
+ const rows=data||[], ids=rows.map(x=>x.user_id);
+ let names={};
+ if(ids.length){
+  const r=await db.from('profiles').select('id,username').in('id',ids);
+  (r.data||[]).forEach(x=>names[x.id]=x.username);
+ }
+ box.innerHTML=rows.map((x,i)=>'<div class="item row"><b>#'+(i+1)+'</b><div class="grow">'+esc(names[x.user_id]||'Игрок')+'<small> · '+Number(x.clicks||0)+' кликов</small></div><b>'+Number(x.coins||0)+' 🪙</b></div>').join('')||'Пока нет игроков.';
+ const mine=rows.findIndex(x=>x.user_id===user.id);
+ if($('myRank'))$('myRank').textContent=mine<0?'—':'#'+(mine+1);
+}
+async function loadPendingRewards(){
+ const box=$('pendingOwnerList');
+ if(!box)return;
+ const {data,error}=await db.from('edeo_reward_claims')
+  .select('id,grant_id,edeo_reward_grants(title,description,coins)')
+  .eq('user_id',user.id).is('claimed_at',null);
+ if(error){box.textContent='Ошибка подарков: '+error.message;return}
+ box.innerHTML=(data||[]).map(x=>'<div class="item"><b>'+esc(x.edeo_reward_grants?.title||'Подарок')+'</b><p>'+esc(x.edeo_reward_grants?.description||'')+'</p><p>🪙 '+Number(x.edeo_reward_grants?.coins||0)+'</p><button class="btn" onclick="claimOwnerReward(\''+x.id+'\')">Забрать</button></div>').join('')||'Новых подарков нет.';
+}
+async function claimOwnerReward(id){
+ const {data,error}=await db.rpc('edeo_claim_owner_reward',{p_claim_id:id});
+ if(error)return alert('Ошибка: '+error.message);
+ alert(data?.message|| (data?.success?'Подарок получен!':'Не удалось получить подарок'));
+ await loadPendingRewards();await loadApp();
+}
+async function adminSetRole(){
+ if(!isOwner())return;
+ const email=$('adminEmail').value.trim(),role=$('adminRole').value;
+ if(!email)return msg('adminMsg','Введи email.');
+ const {data,error}=await db.rpc('edeo_owner_set_role_email',{p_email:email,p_role:role});
+ msg('adminMsg',error?'Ошибка: '+error.message:(data?.message||'Роль обновлена.'));
+ await loadUsers();
+}
+async function adminGiveCoins(all){
+ if(!isOwner())return;
+ const email=$('adminEmail').value.trim(),coins=Number($('adminCoins').value);
+ if(!Number.isSafeInteger(coins)||coins<0)return msg('adminMsg','Введи корректное количество монет.');
+ if(!all&&!email)return msg('adminMsg','Введи email игрока.');
+ const {data,error}=await db.rpc('edeo_owner_give_coins',{p_email:all?null:email,p_coins:coins});
+ msg('adminMsg',error?'Ошибка: '+error.message:(data?.message||'Монеты выданы.'));
+ await loadApp();
+}
+async function adminGiftEmail(){
+ if(!isOwner())return;
+ const email=$('adminEmail').value.trim(),title=$('adminGiftTitle').value.trim();
+ const description=$('adminGiftDescription').value.trim(),coins=Number($('adminGiftCoins').value);
+ if(!email||!title||!Number.isSafeInteger(coins)||coins<0)return msg('adminMsg','Проверь email, название и монеты.');
+ const {data,error}=await db.rpc('edeo_owner_gift_email',{p_email:email,p_title:title,p_description:description,p_coins:coins});
+ msg('adminMsg',error?'Ошибка: '+error.message:(data?.message||'Подарок отправлен.'));
+}
+async function ownerGrantAll(){
+ if(!isOwner())return msg('grantMsg','Нет доступа.');
+ const title=$('grantTitle').value.trim(),description=$('grantDescription').value.trim(),coins=Number($('grantCoins').value);
+ if(!title||!Number.isSafeInteger(coins)||coins<0)return msg('grantMsg','Проверь название и количество монет.');
+ const {data,error}=await db.rpc('edeo_owner_grant_all',{p_title:title,p_description:description,p_coins:coins});
+ if(error)return msg('grantMsg','Ошибка: '+error.message);
+ msg('grantMsg',data?.message||'Подарки отправлены игрокам.');
+ $('grantTitle').value='';$('grantDescription').value='';
+}
+function isOwner(){return String(profile?.role||'').toLowerCase()==='owner';}
+const _edeoOriginalLoadApp=loadApp;
+loadApp=async function(){
+ await _edeoOriginalLoadApp();
+ await loadPendingRewards();
+ if($('balance'))$('balance').textContent=stats.coins??0;
+ if($('profileBalance'))$('profileBalance').textContent=stats.coins??0;
+ if(isOwner())$('ownerNav')?.classList.remove('hidden');
+};
 
 </script>
 </body></html>
