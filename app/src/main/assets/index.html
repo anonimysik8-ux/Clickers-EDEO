@@ -16,7 +16,7 @@
 .hidden{display:none!important}.center{text-align:center}.coin{display:block;margin:20px auto;width:175px;height:175px;border-radius:50%;border:5px solid #e0c4ff;background:radial-gradient(circle at 30% 25%,#f0ddff,#9658d5 50%,#43216c);color:white;font-size:52px;font-weight:bold;box-shadow:0 0 30px #a76cff66}
 .avatar{width:65px;height:65px;border-radius:50%;object-fit:cover;background:#38264f;border:2px solid #bd8cff}.smallava{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#38264f}
 .row{display:flex;align-items:center;gap:10px}.grow{flex:1;min-width:0}.tag{color:#c89cff;font-size:11px}.section{display:none}.section.active{display:block}
-.nav{position:fixed;bottom:0;left:0;right:0;background:#120d1b;border-top:1px solid #49315f;display:flex;justify-content:space-around;padding:9px 2px calc(9px + env(safe-area-inset-bottom));z-index:5}
+.nav{overflow-x:auto;justify-content:flex-start;gap:12px;}.nav button{flex:0 0 auto;min-width:58px}.nav{position:fixed;bottom:0;left:0;right:0;background:#120d1b;border-top:1px solid #49315f;display:flex;justify-content:space-around;padding:9px 2px calc(9px + env(safe-area-inset-bottom));z-index:5}
 .nav button{background:none;border:0;color:#bba9cc;font-size:10px;padding:5px 2px}.nav button b{display:block;font-size:19px;margin-bottom:3px}.nav button.active{color:#d2aaff}
 .msg{padding:9px;background:#241a32;border-radius:10px;margin:7px 0;overflow-wrap:anywhere}.msg small{color:#b9a9cb}
 .badge{display:inline-block;padding:5px 9px;border-radius:20px;background:#382453;color:#d9baff;font-size:11px}
@@ -138,7 +138,7 @@
 </nav>
 
 <script>
-const db=window.supabase.createClient('https://nrpaehsenbsoisoouwgk.supabase.co','sb_publishable_4rk9kFolUz8oRw0mwiKqyw_Q1dUYftu');
+if(!window.supabase){document.addEventListener('DOMContentLoaded',()=>{const m=document.getElementById('msg');if(m)m.textContent='Не удалось загрузить Supabase. Проверь интернет и перезапусти приложение.';});throw new Error('Supabase CDN unavailable');}\nconst db=window.supabase.createClient('https://nrpaehsenbsoisoouwgk.supabase.co','sb_publishable_4rk9kFolUz8oRw0mwiKqyw_Q1dUYftu');
 let user,profile,stats,chatChannel,presenceChannel;
 const $=id=>document.getElementById(id);
 const tiers=[['Новичок',0],['Кликер',25],['Ученик',100],['Профи',350],['Мастер',1000],['Эксперт',3000],['Легенда',10000],['Мифический',30000],['EDEO Бог',100000]];
