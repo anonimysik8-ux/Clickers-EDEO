@@ -189,7 +189,7 @@ function render(){
  $('avatar').src=profile.avatar_url||'https://api.dicebear.com/9.x/identicon/svg?seed='+user.id;
  let i=0;tiers.forEach((t,j)=>{if(stats.clicks>=t[1])i=j});
  $('rank').textContent=tiers[i][0];
- $('shop').innerHTML=items.map(x=>'<div class="card row"><div class="grow">'+x[1]+'</div><button class="btn" onclick="buy(\\''+x[0]+'\\')">Купить</button></div>').join('');
+ $("shop").innerHTML=items.map(x=>`<div class="card row"><div class="grow">${safe(x[1])}</div><button class="btn" onclick="buy('${x[0]}')">Купить</button></div>`).join("");
  $('achievements').textContent=stats.clicks>=1000?'🏆 Ты достиг 1000 кликов!':'Осталось до 1000 кликов: '+Math.max(0,1000-(stats.clicks||0));
 }
 async function clicker(){
