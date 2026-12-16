@@ -4,55 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Clickers EDEO</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
-async function claimDaily(){
- const b=$('dailyButton');b.disabled=true;
- const {data,error}=await db.rpc('edeo_claim_daily_reward');
- if(error){msg('dailyMsg','Ошибка: '+error.message);b.disabled=false;return}
- if(data && data.success===false){msg('dailyMsg',data.message||'Сегодня награда уже получена.');b.disabled=true;return}
- msg('dailyMsg','Награда получена! +100 монет.');
- await loadApp();
-}
-async function loadPendingRewards(){
- const box=$('pendingRewardList');if(!box)return;
- const {data,error}=await db.from('edeo_reward_claims')
- .select('id,grant_id,edeo_reward_grants(title,description,coins)')
- .eq('user_id',user.id).is('claimed_at',null);
- if(error){box.textContent='Не удалось загрузить подарки: '+error.message;return}
- box.innerHTML=(data||[]).map(x=>'<div class="item"><b>'+esc(x.edeo_reward_grants?.title||'Подарок')+'</b><p class="muted">'+esc(x.edeo_reward_grants?.description||'')+'</p><p>🪙 '+esc(x.edeo_reward_grants?.coins||0)+'</p><button class="btn" onclick="claimOwnerReward(\''+x.id+'\')">Забрать</button></div>').join('')||'Пока подарков нет.';
-}
-async function claimOwnerReward(id){
- const {data,error}=await db.rpc('edeo_claim_owner_reward',{p_claim_id:id});
- if(error){alert('Ошибка получения: '+error.message);return}
- alert(data?.message||'Подарок получен!');
- await loadPendingRewards();await loadApp();
-}
-async function ownerGrantAll(){
- if(!isOwner())return msg('grantMsg','Нет доступа.');
- const title=$('grantTitle').value.trim(),description=$('grantDescription').value.trim();
- const coins=Number($('grantCoins').value);
- if(!title)return msg('grantMsg','Укажи название награды.');
- if(!Number.isInteger(coins)||coins<0||coins>1000000)return msg('grantMsg','Укажи количество монет от 0 до 1000000.');
- const {data,error}=await db.rpc('edeo_owner_grant_all',{p_title:title,p_description:description,p_coins:coins});
- if(error)return msg('grantMsg','Ошибка выдачи: '+error.message);
- msg('grantMsg','Награда выдана игрокам! ID: '+data);
- $('grantTitle').value='';$('grantDescription').value='';
-}
-async function refreshChat(){
- if($('chat')?.classList.contains('active'))await loadChat();
-}
-const oldLoadApp=loadApp;
-loadApp=async function(){
- await oldLoadApp();
- await loadPendingRewards();
- const {data,error}=await db.from('edeo_daily_claims').select('id')
- .eq('user_id',user.id).eq('claim_date',new Date().toISOString().slice(0,10)).maybeSingle();
- if(!error&&data){msg('dailyMsg','Сегодняшняя награда уже получена.');$('dailyButton').disabled=true}
- else if($('dailyButton')){$('dailyButton').disabled=false}
-};
-setInterval(refreshChat,5000);
-
-</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--bg:#090811;--panel:#151321;--panel2:#1d1930;--purple:#985cff;--pink:#c15cff;--text:#f7f3ff;--muted:#a49ab8;--line:#302744}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#39205e 0,transparent 55%),var(--bg);color:var(--text);font-family:Arial,sans-serif;padding-bottom:90px}
