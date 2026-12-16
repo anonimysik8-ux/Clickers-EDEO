@@ -1,0 +1,1 @@
+# Clickers EDEO\nAndroid APK build via GitHub Actions. Apply the Supabase SQL schema/functions before using online gameplay. Promote the first account to owner in Supabase SQL Editor using its Auth UID. Never put service_role or secret keys in the app.
