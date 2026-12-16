@@ -88,6 +88,19 @@ label{font-size:13px;color:var(--muted)}
 .hidden{display:none!important}.pill{display:inline-block;background:#35234e;color:#d9bdff;border-radius:30px;padding:5px 9px;font-size:11px}
 footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 @media(min-width:650px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.hero h1{font-size:38px}}
+
+.edeo-coin {
+  width: min(190px, 55vw); height: min(190px, 55vw);
+  border-radius: 50%; border: 3px solid #a78bfa;
+  background: linear-gradient(145deg,#8b5cf6,#4c1d95);
+  color: white; font-size: 64px; font-weight: 900;
+  box-shadow: 0 0 35px #8b5cf666; cursor: pointer;
+  transition: transform .08s;
+}
+.edeo-coin:active { transform: scale(.94); }
+#edeoShop .card { min-width: 0; }
+.edeo-shop-buy { width: 100%; margin-top: 10px; }
+
 </style>
 </head>
 <body>
@@ -107,7 +120,25 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
   <div class="card"><div class="muted">Мой уровень</div><div class="stat" id="level">1</div><div class="muted">Уровень игрока</div></div>
   <div class="card"><div class="muted">Место в рейтинге</div><div class="stat" id="myRank">—</div><div class="muted">Позиция</div></div>
  </div>
- <div class="card" id="dailyRewardCard"><h3>🎁 Ежедневная награда</h3><p class="muted">Забирай 100 монет каждый день.</p><button class="btn" id="dailyButton" onclick="claimDaily()">Забрать награду</button><div id="dailyMsg" class="msg"></div></div><div class="card" id="pendingRewards"><h3>🎉 Подарки от владельца</h3><div id="pendingRewardList">Загрузка...</div></div><h2 class="section-title">Последние новости</h2><div id="homeNews" class="card muted">Загрузка новостей...</div>
+ 
+<div class="card" id="edeoGame">
+  <h2>🎮 EDEO КЛИКЕР</h2>
+  <div class="grid">
+    <div class="card"><div class="muted">💰 Баланс</div><div class="stat" id="edeoCoins">0</div></div>
+    <div class="card"><div class="muted">👆 Всего кликов</div><div class="stat" id="edeoClicks">0</div></div>
+    <div class="card"><div class="muted">⚡ Сила клика</div><div class="stat" id="edeoPower">1</div></div>
+    <div class="card"><div class="muted">✖️ Множитель</div><div class="stat" id="edeoMultiplier">×1</div></div>
+  </div>
+  <div class="center" style="padding:18px">
+    <button class="edeo-coin" id="edeoClickButton" onclick="clicker()">E</button>
+    <div class="muted">Нажимай и зарабатывай монеты</div>
+  </div>
+  <h3>⚡ Улучшения</h3>
+  <div id="edeoShop" class="grid">Загрузка магазина...</div>
+  <div id="edeoGameMsg" class="msg"></div>
+</div>
+
+<div class="card" id="dailyRewardCard"><h3>🎁 Ежедневная награда</h3><p class="muted">Забирай 100 монет каждый день.</p><button class="btn" id="dailyButton" onclick="claimDaily()">Забрать награду</button><div id="dailyMsg" class="msg"></div></div><div class="card" id="pendingRewards"><h3>🎉 Подарки от владельца</h3><div id="pendingRewardList">Загрузка...</div></div><h2 class="section-title">Последние новости</h2><div id="homeNews" class="card muted">Загрузка новостей...</div>
  <h2 class="section-title">Быстрый доступ</h2><div class="grid">
  <button class="card" onclick="showPage('chat')">💬 <b>Общий чат</b><div class="muted">Общайся с игроками</div></button>
  <button class="card" onclick="showPage('rewards')">🎁 <b>Награды</b><div class="muted">Твои достижения</div></button>
@@ -194,6 +225,7 @@ async function loadApp(){
  profile=await getProfile();
  if(!profile.id&&!profile.user_id){const username=user.email?.split('@')[0]||'Player';await db.from('profiles').upsert({id:user.id,username},{onConflict:'id'});profile=await getProfile()}
  stats=(await db.from('game_stats').select('*').eq('user_id',user.id).maybeSingle()).data||{};
+ await edeoInitGame();
  const name=profile.username||profile.display_name||user.email?.split('@')[0]||'Игрок';
  $('headName').textContent=name;$('profileName').textContent=name;$('username').value=name;
  const avatar=profile.avatar_url||fallbackAvatar;$('headAvatar').src=avatar;$('profileAvatar').src=avatar;
@@ -434,6 +466,91 @@ loadApp=async function(){
  if($('profileBalance'))$('profileBalance').textContent=stats.coins??0;
  if(isOwner())$('ownerNav')?.classList.remove('hidden');
 };
+
+
+
+const EDEO_UPGRADES = [
+  {id:'power',name:'⚡ Сила +1',base:25,scale:1.55},
+  {id:'x2',name:'✖️ Множитель ×2',base:150,scale:2.25},
+  {id:'x3',name:'✖️ Множитель ×3',base:900,scale:2.5},
+  {id:'x5',name:'✖️ Множитель ×5',base:4500,scale:2.8},
+  {id:'x10',name:'✖️ Множитель ×10',base:20000,scale:3}
+];
+let edeoGameBusy = false;
+
+function edeoGameMessage(message, bad=false) {
+  const el=document.getElementById('edeoGameMsg');
+  if(el){el.textContent=message;el.style.color=bad?'#ff7777':'#a78bfa';}
+}
+function edeoGameSync() {
+  if(!stats)return;
+  const coins=Number(stats.coins||0);
+  const clicks=Number(stats.clicks||0);
+  const power=Number(stats.power||1);
+  const multiplier=Number(stats.multiplier||1);
+  const values={edeoCoins:coins,edeoClicks:clicks,edeoPower:power,edeoMultiplier:'×'+multiplier};
+  for(const [id,value] of Object.entries(values)){
+    const el=document.getElementById(id);
+    if(el)el.textContent=Number.isFinite(value)?Number(value).toLocaleString('ru-RU'):value;
+  }
+  if(document.getElementById('balance'))document.getElementById('balance').textContent=coins.toLocaleString('ru-RU');
+  if(document.getElementById('profileBalance'))document.getElementById('profileBalance').textContent=coins.toLocaleString('ru-RU');
+}
+async function edeoRenderShop() {
+  const shop=document.getElementById('edeoShop');
+  if(!shop)return;
+  const {data,error}=await db.from('upgrade_levels').select('upgrade_id,level');
+  if(error){
+    shop.textContent='Не удалось загрузить уровни улучшений: '+error.message;
+    return;
+  }
+  const levels={};
+  (data||[]).forEach(x=>levels[x.upgrade_id]=Number(x.level||0));
+  shop.innerHTML=EDEO_UPGRADES.map(item=>{
+    const level=levels[item.id]||0;
+    const price=Math.floor(item.base*Math.pow(item.scale,level));
+    return `<div class="card">
+      <strong>${item.name}</strong>
+      <div class="muted">Уровень: ${level}</div>
+      <div>Цена: <b>${price.toLocaleString('ru-RU')} монет</b></div>
+      <button class="btn edeo-shop-buy" onclick="buy('${item.id}')" ${edeoGameBusy?'disabled':''}>Купить</button>
+    </div>`;
+  }).join('');
+}
+async function clicker() {
+  if(edeoGameBusy)return;
+  edeoGameBusy=true;
+  const button=document.getElementById('edeoClickButton');
+  if(button)button.disabled=true;
+  try{
+    const {data,error}=await db.rpc('click_game');
+    if(error)throw error;
+    stats={...(stats||{}),...data};
+    edeoGameSync();
+    edeoGameMessage('+ '+(Number(data.power||1)*Number(data.multiplier||1))+' монет');
+  }catch(e){edeoGameMessage(e.message||'Ошибка клика',true);}
+  finally{edeoGameBusy=false;if(button)button.disabled=false;}
+}
+async function buy(id) {
+  if(edeoGameBusy)return;
+  edeoGameBusy=true;
+  try{
+    const {data,error}=await db.rpc('buy_upgrade',{p_upgrade:id});
+    if(error)throw error;
+    const {data:fresh,error:readError}=await db.from('game_stats').select('*').eq('user_id',user.id).maybeSingle();
+    if(readError)throw readError;
+    if(fresh)stats={...(stats||{}),...fresh,...data};
+    else stats={...(stats||{}),...data};
+    edeoGameSync();
+    edeoGameMessage('Улучшение куплено! Списано '+Number(data.price||0).toLocaleString('ru-RU')+' монет.');
+    await edeoRenderShop();
+  }catch(e){edeoGameMessage(e.message||'Не удалось купить улучшение',true);}
+  finally{edeoGameBusy=false;await edeoRenderShop();}
+}
+async function edeoInitGame() {
+  edeoGameSync();
+  await edeoRenderShop();
+}
 
 </script>
 </body></html>
