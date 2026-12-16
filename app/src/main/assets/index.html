@@ -4,7 +4,55 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Clickers EDEO</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+async function claimDaily(){
+ const b=$('dailyButton');b.disabled=true;
+ const {data,error}=await db.rpc('edeo_claim_daily_reward');
+ if(error){msg('dailyMsg','Ошибка: '+error.message);b.disabled=false;return}
+ if(data && data.success===false){msg('dailyMsg',data.message||'Сегодня награда уже получена.');b.disabled=true;return}
+ msg('dailyMsg','Награда получена! +100 монет.');
+ await loadApp();
+}
+async function loadPendingRewards(){
+ const box=$('pendingRewardList');if(!box)return;
+ const {data,error}=await db.from('edeo_reward_claims')
+ .select('id,grant_id,edeo_reward_grants(title,description,coins)')
+ .eq('user_id',user.id).is('claimed_at',null);
+ if(error){box.textContent='Не удалось загрузить подарки: '+error.message;return}
+ box.innerHTML=(data||[]).map(x=>'<div class="item"><b>'+esc(x.edeo_reward_grants?.title||'Подарок')+'</b><p class="muted">'+esc(x.edeo_reward_grants?.description||'')+'</p><p>🪙 '+esc(x.edeo_reward_grants?.coins||0)+'</p><button class="btn" onclick="claimOwnerReward(\''+x.id+'\')">Забрать</button></div>').join('')||'Пока подарков нет.';
+}
+async function claimOwnerReward(id){
+ const {data,error}=await db.rpc('edeo_claim_owner_reward',{p_claim_id:id});
+ if(error){alert('Ошибка получения: '+error.message);return}
+ alert(data?.message||'Подарок получен!');
+ await loadPendingRewards();await loadApp();
+}
+async function ownerGrantAll(){
+ if(!isOwner())return msg('grantMsg','Нет доступа.');
+ const title=$('grantTitle').value.trim(),description=$('grantDescription').value.trim();
+ const coins=Number($('grantCoins').value);
+ if(!title)return msg('grantMsg','Укажи название награды.');
+ if(!Number.isInteger(coins)||coins<0||coins>1000000)return msg('grantMsg','Укажи количество монет от 0 до 1000000.');
+ const {data,error}=await db.rpc('edeo_owner_grant_all',{p_title:title,p_description:description,p_coins:coins});
+ if(error)return msg('grantMsg','Ошибка выдачи: '+error.message);
+ msg('grantMsg','Награда выдана игрокам! ID: '+data);
+ $('grantTitle').value='';$('grantDescription').value='';
+}
+async function refreshChat(){
+ if($('chat')?.classList.contains('active'))await loadChat();
+}
+const oldLoadApp=loadApp;
+loadApp=async function(){
+ await oldLoadApp();
+ await loadPendingRewards();
+ const {data,error}=await db.from('edeo_daily_claims').select('id')
+ .eq('user_id',user.id).eq('claim_date',new Date().toISOString().slice(0,10)).maybeSingle();
+ if(!error&&data){msg('dailyMsg','Сегодняшняя награда уже получена.');$('dailyButton').disabled=true}
+ else if($('dailyButton')){$('dailyButton').disabled=false}
+};
+setInterval(refreshChat,5000);
+
+</script>
 <style>
 :root{--bg:#090811;--panel:#151321;--panel2:#1d1930;--purple:#985cff;--pink:#c15cff;--text:#f7f3ff;--muted:#a49ab8;--line:#302744}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#39205e 0,transparent 55%),var(--bg);color:var(--text);font-family:Arial,sans-serif;padding-bottom:90px}
@@ -59,7 +107,7 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
   <div class="card"><div class="muted">Мой уровень</div><div class="stat" id="level">1</div><div class="muted">Уровень игрока</div></div>
   <div class="card"><div class="muted">Место в рейтинге</div><div class="stat" id="myRank">—</div><div class="muted">Позиция</div></div>
  </div>
- <h2 class="section-title">Последние новости</h2><div id="homeNews" class="card muted">Загрузка новостей...</div>
+ <div class="card" id="dailyRewardCard"><h3>🎁 Ежедневная награда</h3><p class="muted">Забирай 100 монет каждый день.</p><button class="btn" id="dailyButton" onclick="claimDaily()">Забрать награду</button><div id="dailyMsg" class="msg"></div></div><div class="card" id="pendingRewards"><h3>🎉 Подарки от владельца</h3><div id="pendingRewardList">Загрузка...</div></div><h2 class="section-title">Последние новости</h2><div id="homeNews" class="card muted">Загрузка новостей...</div>
  <h2 class="section-title">Быстрый доступ</h2><div class="grid">
  <button class="card" onclick="showPage('chat')">💬 <b>Общий чат</b><div class="muted">Общайся с игроками</div></button>
  <button class="card" onclick="showPage('rewards')">🎁 <b>Награды</b><div class="muted">Твои достижения</div></button>
@@ -77,11 +125,11 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 <section id="rating" class="page"><h2 class="section-title">🏆 Рейтинг игроков</h2><div id="ratingList" class="card">Загрузка рейтинга...</div></section>
 <section id="rewards" class="page"><h2 class="section-title">🎁 Мои награды</h2><div id="rewardList" class="card">Загрузка наград...</div></section>
 <section id="news" class="page"><h2 class="section-title">📰 Новости проекта</h2><div id="newsList" class="card">Загрузка...</div></section>
-<section id="donate" class="page"><h2 class="section-title">💎 Поддержать EDEO</h2><div class="hero"><h1>Поддержи проект</h1><p>Поддержка помогает развивать Clickers EDEO и добавлять новые возможности.</p></div><div id="donateLinks" class="card">Информация о поддержке пока не добавлена.</div></section>
+
 <section id="rules" class="page"><h2 class="section-title">📜 Правила</h2><div class="card"><h3>1. Уважение</h3><p class="muted">Уважай других участников. Запрещены оскорбления, травля и угрозы.</p><h3>2. Честная игра</h3><p class="muted">Не используй уязвимости и не пытайся обмануть систему.</p><h3>3. Безопасность</h3><p class="muted">Не публикуй чужие личные данные и пароли.</p><h3>4. Общение</h3><p class="muted">Не спамь и не публикуй запрещённый контент.</p><h3>5. Решения администрации</h3><p class="muted">Соблюдай указания администрации и сообщай о проблемах через поддержку.</p></div></section>
-<section id="support" class="page"><h2 class="section-title">🛟 Поддержка</h2><div class="card"><h3>Нужна помощь?</h3><p class="muted">Опиши проблему. Сообщение будет подготовлено для команды проекта.</p><textarea id="supportText" placeholder="Опиши свой вопрос..."></textarea><button class="btn" onclick="sendSupport()">Отправить обращение</button><div id="supportMsg" class="msg"></div></div></section>
+
 <section id="owner" class="page"><h2 class="section-title">👑 Панель владельца</h2><div class="hero"><h1>OWNER CONTROL</h1><p>Управление платформой Clickers EDEO.</p><span class="pill">Проверка доступа включена</span></div>
- <div class="card"><h3>Пользователи и роли</h3><div id="userList">Загрузка...</div></div>
+ <div class="card" id="ownerRewardPanel"><h3>🎁 Выдать награду всем игрокам</h3><input id="grantTitle" placeholder="Название награды"><textarea id="grantDescription" placeholder="Описание подарка"></textarea><label>Монеты каждому игроку</label><input id="grantCoins" type="number" min="0" max="1000000" value="100"><button class="btn" onclick="ownerGrantAll()">Выдать всем</button><div id="grantMsg" class="msg"></div></div><div class="card"><h3>Мои не забранные подарки</h3><div id="pendingOwnerList">Загрузка...</div></div><div class="card"><h3>Пользователи и роли</h3><div id="userList">Загрузка...</div></div>
  <div class="card"><h3>Опубликовать новость</h3><input id="newsTitle" placeholder="Заголовок новости"><textarea id="newsContent" placeholder="Текст новости"></textarea><button class="btn" onclick="publishNews()">Опубликовать</button><div id="ownerNewsMsg" class="msg"></div></div>
  <div class="card"><h3>Добавить ссылку поддержки / доната</h3><input id="linkTitle" placeholder="Название ссылки"><input id="linkUrl" placeholder="https://..."><button class="btn" onclick="addLink()">Добавить ссылку</button><div id="ownerLinkMsg" class="msg"></div></div>
 </section>
@@ -93,7 +141,7 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 <button data-page="rating" onclick="showPage('rating')"><b>🏆</b>Рейтинг</button>
 <button data-page="rewards" onclick="showPage('rewards')"><b>🎁</b>Награды</button>
 <button data-page="news" onclick="showPage('news')"><b>📰</b>Новости</button>
-<button data-page="donate" onclick="showPage('donate')"><b>💎</b>Донат</button>
+
 <button data-page="profile" onclick="showPage('profile')"><b>☺</b>Профиль</button>
 <button data-page="owner" id="ownerNav" class="hidden" onclick="showPage('owner')"><b>👑</b>OWNER</button>
 </nav>
@@ -218,6 +266,54 @@ function sendSupport(){
  location.href='mailto:support@clickers-edeo.com?subject='+subject+'&body='+body;
  msg('supportMsg','Открываем почтовое приложение для отправки обращения.');
 }
-document.addEventListener('DOMContentLoaded',async()=>{await init();if(db)loadLinks()});
+document.addEventListener('DOMContentLoaded',async()=>{await init();});
+
+async function claimDaily(){
+ const b=$('dailyButton');b.disabled=true;
+ const {data,error}=await db.rpc('edeo_claim_daily_reward');
+ if(error){msg('dailyMsg','Ошибка: '+error.message);b.disabled=false;return}
+ if(data && data.success===false){msg('dailyMsg',data.message||'Сегодня награда уже получена.');b.disabled=true;return}
+ msg('dailyMsg','Награда получена! +100 монет.');
+ await loadApp();
+}
+async function loadPendingRewards(){
+ const box=$('pendingRewardList');if(!box)return;
+ const {data,error}=await db.from('edeo_reward_claims')
+ .select('id,grant_id,edeo_reward_grants(title,description,coins)')
+ .eq('user_id',user.id).is('claimed_at',null);
+ if(error){box.textContent='Не удалось загрузить подарки: '+error.message;return}
+ box.innerHTML=(data||[]).map(x=>'<div class="item"><b>'+esc(x.edeo_reward_grants?.title||'Подарок')+'</b><p class="muted">'+esc(x.edeo_reward_grants?.description||'')+'</p><p>🪙 '+esc(x.edeo_reward_grants?.coins||0)+'</p><button class="btn" onclick="claimOwnerReward(\''+x.id+'\')">Забрать</button></div>').join('')||'Пока подарков нет.';
+}
+async function claimOwnerReward(id){
+ const {data,error}=await db.rpc('edeo_claim_owner_reward',{p_claim_id:id});
+ if(error){alert('Ошибка получения: '+error.message);return}
+ alert(data?.message||'Подарок получен!');
+ await loadPendingRewards();await loadApp();
+}
+async function ownerGrantAll(){
+ if(!isOwner())return msg('grantMsg','Нет доступа.');
+ const title=$('grantTitle').value.trim(),description=$('grantDescription').value.trim();
+ const coins=Number($('grantCoins').value);
+ if(!title)return msg('grantMsg','Укажи название награды.');
+ if(!Number.isInteger(coins)||coins<0||coins>1000000)return msg('grantMsg','Укажи количество монет от 0 до 1000000.');
+ const {data,error}=await db.rpc('edeo_owner_grant_all',{p_title:title,p_description:description,p_coins:coins});
+ if(error)return msg('grantMsg','Ошибка выдачи: '+error.message);
+ msg('grantMsg','Награда выдана игрокам! ID: '+data);
+ $('grantTitle').value='';$('grantDescription').value='';
+}
+async function refreshChat(){
+ if($('chat')?.classList.contains('active'))await loadChat();
+}
+const oldLoadApp=loadApp;
+loadApp=async function(){
+ await oldLoadApp();
+ await loadPendingRewards();
+ const {data,error}=await db.from('edeo_daily_claims').select('id')
+ .eq('user_id',user.id).eq('claim_date',new Date().toISOString().slice(0,10)).maybeSingle();
+ if(!error&&data){msg('dailyMsg','Сегодняшняя награда уже получена.');$('dailyButton').disabled=true}
+ else if($('dailyButton')){$('dailyButton').disabled=false}
+};
+setInterval(refreshChat,5000);
+
 </script>
 </body></html>
