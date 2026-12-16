@@ -138,7 +138,8 @@
 </nav>
 
 <script>
-if(!window.supabase){document.addEventListener('DOMContentLoaded',()=>{const m=document.getElementById('msg');if(m)m.textContent='Не удалось загрузить Supabase. Проверь интернет и перезапусти приложение.';});throw new Error('Supabase CDN unavailable');}\nconst db=window.supabase.createClient('https://nrpaehsenbsoisoouwgk.supabase.co','sb_publishable_4rk9kFolUz8oRw0mwiKqyw_Q1dUYftu');
+if(!window.supabase){document.addEventListener('DOMContentLoaded',()=>{const m=document.getElementById('msg');if(m)m.textContent='Не удалось загрузить Supabase. Проверь интернет и перезапусти приложение.';});throw new Error('Supabase CDN unavailable');}
+const db=window.supabase.createClient('https://nrpaehsenbsoisoouwgk.supabase.co','sb_publishable_4rk9kFolUz8oRw0mwiKqyw_Q1dUYftu');
 let user,profile,stats,chatChannel,presenceChannel;
 const $=id=>document.getElementById(id);
 const tiers=[['Новичок',0],['Кликер',25],['Ученик',100],['Профи',350],['Мастер',1000],['Эксперт',3000],['Легенда',10000],['Мифический',30000],['EDEO Бог',100000]];
