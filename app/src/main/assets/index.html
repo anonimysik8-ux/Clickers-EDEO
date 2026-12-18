@@ -134,6 +134,21 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 <button class="btn" onclick="adminGiftEmail()">Подарок игроку по email</button>
 <div id="adminMsg" class="msg"></div>
 </div>
+
+<div class="card">
+<h3>🎮 Управление статистикой игрока</h3>
+<p class="muted">Используется email из поля выше.</p>
+<input id="adminClicks" type="number" min="0" placeholder="Количество кликов">
+<button class="btn" onclick="adminGiveClicks()">Выдать клики</button>
+<button class="btn secondary" onclick="adminResetMultiplier()">Сбросить множитель игрока ×1</button>
+<div id="adminStatsMsg" class="msg"></div>
+</div>
+<div class="card">
+<h3>⚠️ Глобальный WIPE</h3>
+<p>Обнулить монеты, клики, силу, множители и уровни улучшений всех игроков. Аккаунты, роли, ники, чат и публикации сохраняются.</p>
+<button class="btn" style="background:#b91c1c" onclick="adminGlobalWipe()">ВЫПОЛНИТЬ WIPE ВСЕХ ИГРОКОВ</button>
+<div id="wipeMsg" class="msg"></div>
+</div>
 <div class="card"><h3>Опубликовать новость</h3><input id="newsTitle" placeholder="Заголовок новости"><textarea id="newsContent" placeholder="Текст новости"></textarea><button class="btn" onclick="publishNews()">Опубликовать</button><div id="ownerNewsMsg" class="msg"></div></div>
  <div class="card"><h3>Добавить ссылку поддержки / доната</h3><input id="linkTitle" placeholder="Название ссылки"><input id="linkUrl" placeholder="https://..."><button class="btn" onclick="addLink()">Добавить ссылку</button><div id="ownerLinkMsg" class="msg"></div></div>
 </section>
@@ -302,10 +317,18 @@ async function loadNews(){
 }
 async function publishNews(){
  if(!isOwner())return msg('ownerNewsMsg','Нет доступа.');
- const title=$('newsTitle').value.trim(),content=$('newsContent').value.trim();if(!title||!content)return msg('ownerNewsMsg','Заполни заголовок и текст.');
- const {error}=await db.from('app_news').insert({title,content});
- msg('ownerNewsMsg',error?'Ошибка публикации: '+error.message:'Новость опубликована.');
- if(!error){$('newsTitle').value='';$('newsContent').value='';loadNews()}
+ const title=$('newsTitle').value.trim();
+ const content=$('newsContent').value.trim();
+ if(!title||!content)return msg('ownerNewsMsg','Заполни заголовок и текст.');
+ const {data,error}=await db.rpc('edeo_owner_publish_news',{
+  p_title:title,p_content:content
+ });
+ msg('ownerNewsMsg',error?'Ошибка публикации: '+error.message:(data?.message||'Новость опубликована.'));
+ if(!error){
+  $('newsTitle').value='';
+  $('newsContent').value='';
+  await loadNews();
+ }
 }
 async function addLink(){
  if(!isOwner())return msg('ownerLinkMsg','Нет доступа.');
@@ -641,6 +664,46 @@ showPage=function(id){
  _edeoMissionShowPage(id);
  if(id==='missions')loadMissions();
 };
+
+
+async function adminGiveClicks(){
+ if(!isOwner())return;
+ const email=$('adminEmail').value.trim();
+ const clicks=Number($('adminClicks').value);
+ if(!email)return msg('adminStatsMsg','Введи email игрока.');
+ if(!Number.isSafeInteger(clicks)||clicks<0)return msg('adminStatsMsg','Введи корректное количество кликов.');
+ const {data,error}=await db.rpc('edeo_owner_give_clicks',{
+  p_email:email,p_clicks:clicks
+ });
+ msg('adminStatsMsg',error?'Ошибка: '+error.message:(data?.message||'Клики выданы.'));
+ if(!error)await loadApp();
+}
+
+async function adminResetMultiplier(){
+ if(!isOwner())return;
+ const email=$('adminEmail').value.trim();
+ if(!email)return msg('adminStatsMsg','Введи email игрока.');
+ if(!confirm('Сбросить множитель выбранного игрока до ×1?'))return;
+ const {data,error}=await db.rpc('edeo_owner_reset_multiplier',{p_email:email});
+ msg('adminStatsMsg',error?'Ошибка: '+error.message:(data?.message||'Множитель сброшен.'));
+ if(!error)await loadApp();
+}
+
+async function adminGlobalWipe(){
+ if(!isOwner())return;
+ if(!confirm('ВНИМАНИЕ! Обнулить игровую статистику ВСЕХ игроков?'))return;
+ if(prompt('Для подтверждения введи WIPE')!=='WIPE')
+  return msg('wipeMsg','WIPE отменён.');
+ const button=document.querySelector('[onclick="adminGlobalWipe()"]');
+ if(button)button.disabled=true;
+ try{
+  const {data,error}=await db.rpc('edeo_owner_wipe_all');
+  msg('wipeMsg',error?'Ошибка WIPE: '+error.message:(data?.message||'WIPE выполнен.'));
+  if(!error)await loadApp();
+ }finally{
+  if(button)button.disabled=false;
+ }
+}
 
 </script>
 </body></html>
