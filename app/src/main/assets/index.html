@@ -312,8 +312,21 @@ async function loadRewards(){
 
 async function loadNews(){
  const {data,error}=await db.from('app_news').select('*').order('created_at',{ascending:false}).limit(20);
- const html=error?'Новости временно недоступны.':(data||[]).map(x=>'<div class="item"><b>'+esc(x.title||'Новость')+'</b><p class="muted">'+esc(x.content||x.body||'')+'</p></div>').join('')||'Пока нет новостей.';
+ const html=error?'Новости временно недоступны.':(data||[]).map(x=>
+  '<div class="item"><b>'+esc(x.title||'Новость')+'</b>'+
+  '<p class="muted">'+esc(x.content||x.body||'')+'</p>'+
+  (isOwner()?'<button class="btn secondary" onclick="deleteNews(\''+esc(x.id)+'\')">Удалить новость</button>':'')+
+  '</div>'
+ ).join('')||'Пока нет новостей.';
  $('newsList').innerHTML=html;$('homeNews').innerHTML=html;
+}
+async function deleteNews(id){
+ if(!isOwner())return;
+ if(!id||!confirm('Точно удалить эту новость?'))return;
+ const {data,error}=await db.rpc('edeo_owner_delete_news',{p_news_id:id});
+ if(error){alert('Ошибка удаления: '+error.message);return}
+ alert(data?.message||'Новость удалена.');
+ await loadNews();
 }
 async function publishNews(){
  if(!isOwner())return msg('ownerNewsMsg','Нет доступа.');
