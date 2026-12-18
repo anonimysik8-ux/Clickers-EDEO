@@ -193,7 +193,26 @@ async function init(){
  db.auth.onAuthStateChange((_event,session)=>{if(session&&!user){user=session.user;loadApp()}else if(!session&&user){user=null;location.reload()}});
 }
 async function login(){if(!db)return;msg('authMsg','Входим...');const {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)return msg('authMsg',error.message);user=data.user;await loadApp()}
-async function signup(){if(!db)return;msg('authMsg','Создаём аккаунт...');const {data,error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});if(error)return msg('authMsg',error.message);if(data.session){user=data.user;await loadApp()}else msg('authMsg','Аккаунт создан. Проверь почту для подтверждения.')}
+async function signup(){
+ if(!db)return;
+ const email=$('email').value.trim();
+ const password=$('password').value;
+ if(!email||!password)return msg('authMsg','Введи почту и пароль.');
+ if(password.length<6)return msg('authMsg','Пароль должен содержать минимум 6 символов.');
+ msg('authMsg','Создаём аккаунт...');
+ const {data,error}=await db.auth.signUp({email,password});
+ if(error)return msg('authMsg','Ошибка регистрации: '+error.message);
+ if(data.session){
+  user=data.user;
+  await loadApp();
+  return;
+ }
+ const loginResult=await db.auth.signInWithPassword({email,password});
+ if(loginResult.error)
+  return msg('authMsg','Аккаунт создан, но вход не выполнен. Проверь настройку Confirm Email в Supabase.');
+ user=loginResult.data.user;
+ await loadApp();
+}
 async function logout(){await db.auth.signOut();user=null;location.reload()}
 async function getProfile(){
  const {data,error}=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();
