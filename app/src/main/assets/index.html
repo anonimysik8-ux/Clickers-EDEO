@@ -143,7 +143,6 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 <button class="active" data-page="home" onclick="showPage('home')"><b>⌂</b>Главная</button>
 <button data-page="chat" onclick="showPage('chat')"><b>☷</b>Чат</button>
 <button data-page="rating" onclick="showPage('rating')"><b>🏆</b>Рейтинг</button>
-<button data-page="rewards" onclick="showPage('rewards')"><b>🎁</b>Награды</button>
 <button data-page="news" onclick="showPage('news')"><b>📰</b>Новости</button>
 
 <button data-page="profile" onclick="showPage('profile')"><b>☺</b>Профиль</button>
@@ -168,10 +167,11 @@ async function login(){if(!db)return;msg('authMsg','Входим...');const {dat
 async function signup(){if(!db)return;msg('authMsg','Создаём аккаунт...');const {data,error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});if(error)return msg('authMsg',error.message);if(data.session){user=data.user;await loadApp()}else msg('authMsg','Аккаунт создан. Проверь почту для подтверждения.')}
 async function logout(){await db.auth.signOut();user=null;location.reload()}
 async function getProfile(){
- let r=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();
- if(!r.data)r=await db.from('profiles').select('*').eq('user_id',user.id).maybeSingle();
- if(r.error)console.warn(r.error);return r.data||{};
+ const {data,error}=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();
+ if(error)console.warn('Профиль:',error.message);
+ return data||{};
 }
+
 async function loadApp(){
  $('auth').classList.add('hidden');$('application').classList.remove('hidden');
  profile=await getProfile();
@@ -188,11 +188,21 @@ async function loadApp(){
  await loadNews();await loadRating();
 }
 async function saveProfile(){
- const username=$('username').value.trim();if(username.length<2)return msg('profileMsg','Имя должно содержать минимум 2 символа.');
- let r=await db.from('profiles').update({username}).eq('id',user.id);
- if(r.error)r=await db.from('profiles').update({username}).eq('user_id',user.id);
- msg('profileMsg',r.error?'Не удалось сохранить: '+r.error.message:'Профиль обновлён.');if(!r.error){profile.username=username;$('profileName').textContent=username;$('headName').textContent=username}
+ const username=$('username').value.trim();
+ if(username.length<2||username.length>24)return msg('profileMsg','Имя должно содержать от 2 до 24 символов.');
+ const {error}=await db.from('profiles').update({username}).eq('id',user.id);
+ if(error){
+  const duplicate=/duplicate|unique|занят|уже существует/i.test(error.message);
+  return msg('profileMsg',duplicate?'Это имя уже занято. Выбери другое.':'Не удалось сохранить: '+error.message);
+ }
+ profile.username=username;
+ $('profileName').textContent=username;
+ $('headName').textContent=username;
+ msg('profileMsg','Профиль сохранён.');
+ await loadChat();
+ await loadRating();
 }
+
 async function uploadAvatar(){
  const f=$('avatarFile').files[0];if(!f)return msg('profileMsg','Сначала выбери изображение.');
  if(f.size>5*1024*1024)return msg('profileMsg','Максимальный размер — 5 МБ.');
@@ -206,11 +216,29 @@ async function uploadAvatar(){
  profile.avatar_url=url;$('profileAvatar').src=url;$('headAvatar').src=url;msg('profileMsg','Аватар обновлён!');
 }
 async function loadChat(){
- const box=$('chatMessages');const {data,error}=await db.from('chat_messages').select('*').order('created_at',{ascending:true}).limit(80);
- if(error){box.textContent='Чат пока недоступен: '+error.message;return}
- box.innerHTML=(data||[]).map(x=>'<div class="chatmsg"><small>'+esc(x.username||x.display_name||'Игрок')+'</small>'+esc(x.message||x.content||'')+'</div>').join('')||'Сообщений пока нет.';
+ const box=$('chatMessages');
+ if(!box||!user)return;
+ const {data,error}=await db.from('chat_messages')
+  .select('id,user_id,message,created_at')
+  .order('created_at',{ascending:true}).limit(100);
+ if(error){box.textContent='Ошибка чата: '+error.message;return}
+ const ids=[...new Set((data||[]).map(x=>x.user_id))];
+ const names={};
+ if(ids.length){
+  const r=await db.from('profiles').select('id,username,role').in('id',ids);
+  if(r.error){box.textContent='Не удалось загрузить профили: '+r.error.message;return}
+  (r.data||[]).forEach(x=>names[x.id]={
+   username:x.username||'Игрок',
+   role:String(x.role||'player').toUpperCase()
+  });
+ }
+ box.innerHTML=(data||[]).map(x=>{
+  const person=names[x.user_id]||{username:'Игрок',role:'PLAYER'};
+  return '<div class="chatmsg"><small>'+esc(person.username)+' · '+esc(person.role)+'</small>'+esc(x.message||'')+'</div>';
+ }).join('')||'Сообщений пока нет.';
  box.scrollTop=box.scrollHeight;
 }
+
 async function sendMessage(){
  const text=$('chatInput').value.trim();if(!text)return;
  const payload={user_id:user.id,username:profile.username||user.email.split('@')[0],message:text};
@@ -219,16 +247,32 @@ async function sendMessage(){
  $('chatInput').value='';msg('chatMsg','Отправлено');loadChat();
 }
 async function loadRating(){
- const box=$('ratingList');const {data,error}=await db.from('game_stats').select('*').order('balance',{ascending:false}).limit(30);
- if(error){box.textContent='Рейтинг недоступен: '+error.message;return}
- box.innerHTML=(data||[]).map((x,i)=>'<div class="item row"><b>'+(i+1)+'.</b><div class="grow">'+esc(x.username||x.display_name||x.user_id||'Игрок')+'</div><b>'+esc(x.balance??x.coins??0)+' 🪙</b></div>').join('')||'Пока нет игроков.';
- const mine=(data||[]).findIndex(x=>x.user_id===user.id);$('myRank').textContent=mine<0?'—':'#'+(mine+1);
+ const box=$('ratingList');
+ if(!box||!user)return;
+ const {data,error}=await db.from('game_stats')
+  .select('user_id,coins,clicks').order('coins',{ascending:false}).limit(100);
+ if(error){box.textContent='Ошибка рейтинга: '+error.message;return}
+ const rows=data||[],ids=rows.map(x=>x.user_id),names={};
+ if(ids.length){
+  const r=await db.from('profiles').select('id,username').in('id',ids);
+  if(r.error){box.textContent='Ошибка профилей рейтинга: '+r.error.message;return}
+  (r.data||[]).forEach(x=>names[x.id]=x.username||'Игрок');
+ }
+ box.innerHTML=rows.map((x,i)=>'<div class="item row"><b>#'+(i+1)+'</b><div class="grow">'+esc(names[x.user_id]||'Игрок')+'<small> · '+Number(x.clicks||0)+' кликов</small></div><b>'+Number(x.coins||0).toLocaleString('ru-RU')+' 🪙</b></div>').join('')||'Пока нет игроков.';
+ const mine=rows.findIndex(x=>x.user_id===user.id);
+ if($('myRank'))$('myRank').textContent=mine<0?'—':'#'+(mine+1);
 }
+
 async function loadRewards(){
- const box=$('rewardList');const {data,error}=await db.from('user_rewards').select('*').eq('user_id',user.id).order('created_at',{ascending:false});
- if(error){box.textContent='Награды недоступны: '+error.message;return}
- box.innerHTML=(data||[]).map(x=>'<div class="item"><b>🎁 '+esc(x.title||x.name||x.reward||'Награда')+'</b><div class="muted">'+esc(x.description||x.status||'Получено')+'</div></div>').join('')||'Наград пока нет.';
+ const box=$('rewardList');
+ if(!box||!user)return;
+ const {data,error}=await db.from('user_rewards')
+  .select('id,reward_type,claimed_at').eq('user_id',user.id)
+  .order('claimed_at',{ascending:false});
+ if(error){box.textContent='Ошибка загрузки наград: '+error.message;return}
+ box.innerHTML=(data||[]).map(x=>'<div class="item"><b>'+esc(x.reward_type||'Награда')+'</b><small> · '+(x.claimed_at?new Date(x.claimed_at).toLocaleString('ru-RU'):'Не получена')+'</small></div>').join('')||'Наград пока нет.';
 }
+
 async function loadNews(){
  const {data,error}=await db.from('app_news').select('*').order('created_at',{ascending:false}).limit(20);
  const html=error?'Новости временно недоступны.':(data||[]).map(x=>'<div class="item"><b>'+esc(x.title||'Новость')+'</b><p class="muted">'+esc(x.content||x.body||'')+'</p></div>').join('')||'Пока нет новостей.';
@@ -313,10 +357,13 @@ const oldLoadApp=loadApp;
 loadApp=async function(){
  await oldLoadApp();
  await loadPendingRewards();
- const {data,error}=await db.from('edeo_daily_claims').select('id')
- .eq('user_id',user.id).eq('claim_date',new Date().toISOString().slice(0,10)).maybeSingle();
- if(!error&&data){msg('dailyMsg','Сегодняшняя награда уже получена.');$('dailyButton').disabled=true}
- else if($('dailyButton')){$('dailyButton').disabled=false}
+ const {data,error}=await db.rpc('edeo_daily_status');
+ if(!error&&data===true){
+  msg('dailyMsg','Сегодняшняя награда уже получена.');
+  if($('dailyButton'))$('dailyButton').disabled=true;
+ }else if($('dailyButton')){
+  $('dailyButton').disabled=false;
+ }
 };
 setInterval(refreshChat,5000);
 
@@ -324,17 +371,28 @@ setInterval(refreshChat,5000);
 // CLICKERS EDEO TOP SYSTEM
 async function loadChat(){
  const box=$('chatMessages');
- const {data,error}=await db.from('chat_messages').select('id,user_id,message,created_at').order('created_at',{ascending:true}).limit(100);
+ if(!box||!user)return;
+ const {data,error}=await db.from('chat_messages')
+  .select('id,user_id,message,created_at')
+  .order('created_at',{ascending:true}).limit(100);
  if(error){box.textContent='Ошибка чата: '+error.message;return}
  const ids=[...new Set((data||[]).map(x=>x.user_id))];
- let names={};
+ const names={};
  if(ids.length){
-  const r=await db.from('profiles').select('id,username').in('id',ids);
-  (r.data||[]).forEach(x=>names[x.id]=x.username);
+  const r=await db.from('profiles').select('id,username,role').in('id',ids);
+  if(r.error){box.textContent='Не удалось загрузить профили: '+r.error.message;return}
+  (r.data||[]).forEach(x=>names[x.id]={
+   username:x.username||'Игрок',
+   role:String(x.role||'player').toUpperCase()
+  });
  }
- box.innerHTML=(data||[]).map(x=>'<div class="chatmsg"><small>'+esc(names[x.user_id]||'Игрок')+'</small>'+esc(x.message||'')+'</div>').join('')||'Сообщений пока нет.';
+ box.innerHTML=(data||[]).map(x=>{
+  const person=names[x.user_id]||{username:'Игрок',role:'PLAYER'};
+  return '<div class="chatmsg"><small>'+esc(person.username)+' · '+esc(person.role)+'</small>'+esc(x.message||'')+'</div>';
+ }).join('')||'Сообщений пока нет.';
  box.scrollTop=box.scrollHeight;
 }
+
 async function sendMessage(){
  const text=$('chatInput').value.trim();
  if(!text)return;
@@ -348,18 +406,21 @@ async function sendMessage(){
 async function refreshChat(){if($('chat')?.classList.contains('active'))await loadChat();}
 async function loadRating(){
  const box=$('ratingList');
- const {data,error}=await db.from('game_stats').select('user_id,coins,clicks').order('coins',{ascending:false}).limit(100);
+ if(!box||!user)return;
+ const {data,error}=await db.from('game_stats')
+  .select('user_id,coins,clicks').order('coins',{ascending:false}).limit(100);
  if(error){box.textContent='Ошибка рейтинга: '+error.message;return}
- const rows=data||[], ids=rows.map(x=>x.user_id);
- let names={};
+ const rows=data||[],ids=rows.map(x=>x.user_id),names={};
  if(ids.length){
   const r=await db.from('profiles').select('id,username').in('id',ids);
-  (r.data||[]).forEach(x=>names[x.id]=x.username);
+  if(r.error){box.textContent='Ошибка профилей рейтинга: '+r.error.message;return}
+  (r.data||[]).forEach(x=>names[x.id]=x.username||'Игрок');
  }
- box.innerHTML=rows.map((x,i)=>'<div class="item row"><b>#'+(i+1)+'</b><div class="grow">'+esc(names[x.user_id]||'Игрок')+'<small> · '+Number(x.clicks||0)+' кликов</small></div><b>'+Number(x.coins||0)+' 🪙</b></div>').join('')||'Пока нет игроков.';
+ box.innerHTML=rows.map((x,i)=>'<div class="item row"><b>#'+(i+1)+'</b><div class="grow">'+esc(names[x.user_id]||'Игрок')+'<small> · '+Number(x.clicks||0)+' кликов</small></div><b>'+Number(x.coins||0).toLocaleString('ru-RU')+' 🪙</b></div>').join('')||'Пока нет игроков.';
  const mine=rows.findIndex(x=>x.user_id===user.id);
  if($('myRank'))$('myRank').textContent=mine<0?'—':'#'+(mine+1);
 }
+
 async function loadPendingRewards(){
  const box=$('pendingOwnerList');
  if(!box)return;
@@ -448,27 +509,19 @@ function edeoGameSync() {
   if(document.getElementById('balance'))document.getElementById('balance').textContent=coins.toLocaleString('ru-RU');
   if(document.getElementById('profileBalance'))document.getElementById('profileBalance').textContent=coins.toLocaleString('ru-RU');
 }
-async function edeoRenderShop() {
-  const shop=document.getElementById('edeoShop');
-  if(!shop)return;
-  const {data,error}=await db.from('upgrade_levels').select('upgrade_id,level');
-  if(error){
-    shop.textContent='Не удалось загрузить уровни улучшений: '+error.message;
-    return;
-  }
-  const levels={};
-  (data||[]).forEach(x=>levels[x.upgrade_id]=Number(x.level||0));
-  shop.innerHTML=EDEO_UPGRADES.map(item=>{
-    const level=levels[item.id]||0;
-    const price=Math.floor(item.base*Math.pow(item.scale,level));
-    return `<div class="card">
-      <strong>${item.name}</strong>
-      <div class="muted">Уровень: ${level}</div>
-      <div>Цена: <b>${price.toLocaleString('ru-RU')} монет</b></div>
-      <button class="btn edeo-shop-buy" onclick="buy('${item.id}')" ${edeoGameBusy?'disabled':''}>Купить</button>
-    </div>`;
-  }).join('');
+async function edeoRenderShop(){
+ const shop=document.getElementById('edeoShop');
+ if(!shop||!user)return;
+ const {data,error}=await db.rpc('edeo_get_upgrade_levels');
+ if(error){shop.textContent='Ошибка магазина: '+error.message;return}
+ const levels={};
+ (data||[]).forEach(x=>levels[x.upgrade_id]={level:Number(x.level||0),price:Number(x.price||0)});
+ shop.innerHTML=EDEO_UPGRADES.map(item=>{
+  const info=levels[item.id]||{level:0,price:item.base};
+  return `<div class="card"><strong>${item.name}</strong><div class="muted">Уровень: ${info.level}</div><div>Цена: <b>${info.price.toLocaleString('ru-RU')} монет</b></div><button class="btn edeo-shop-buy" onclick="buy('${item.id}')" ${edeoGameBusy?'disabled':''}>Купить</button></div>`;
+ }).join('');
 }
+
 async function clicker() {
   if(edeoGameBusy)return;
   edeoGameBusy=true;
