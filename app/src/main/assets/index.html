@@ -137,6 +137,19 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 <div class="card"><h3>Опубликовать новость</h3><input id="newsTitle" placeholder="Заголовок новости"><textarea id="newsContent" placeholder="Текст новости"></textarea><button class="btn" onclick="publishNews()">Опубликовать</button><div id="ownerNewsMsg" class="msg"></div></div>
  <div class="card"><h3>Добавить ссылку поддержки / доната</h3><input id="linkTitle" placeholder="Название ссылки"><input id="linkUrl" placeholder="https://..."><button class="btn" onclick="addLink()">Добавить ссылку</button><div id="ownerLinkMsg" class="msg"></div></div>
 </section>
+<section id="missions" class="page">
+<h2 class="section-title">🎯 Задания и достижения</h2>
+<div class="card">
+<h3>Задания</h3>
+<p class="muted">Выполняй условия и забирай монеты. Прогресс сохраняется.</p>
+<div id="missionList">Загрузка заданий...</div>
+<div id="missionMsg" class="msg"></div>
+</div>
+<div class="card">
+<h3>🏆 Достижения</h3>
+<div id="achievementList">Загрузка достижений...</div>
+</div>
+</section>
 <footer>CLICKERS EDEO · COMMUNITY PLATFORM</footer>
 </main>
 <nav class="nav" id="nav">
@@ -147,6 +160,7 @@ footer{text-align:center;color:#756b85;font-size:11px;padding:25px}
 
 <button data-page="profile" onclick="showPage('profile')"><b>☺</b>Профиль</button>
 <button data-page="owner" id="ownerNav" class="hidden" onclick="showPage('owner')"><b>👑</b>OWNER</button>
+<button data-page="missions" onclick="showPage('missions')"><b>🎯</b>Задания</button>
 </nav>
 </div>
 <script>
@@ -556,6 +570,48 @@ async function edeoInitGame() {
   edeoGameSync();
   await edeoRenderShop();
 }
+
+
+async function loadMissions(){
+ const list=$('missionList'),ach=$('achievementList');
+ if(!list||!user)return;
+ const {data:claims,error}=await db.from('edeo_mission_claims')
+  .select('mission_code,claim_date').eq('user_id',user.id);
+ if(error){list.textContent='Ошибка заданий: '+error.message;return}
+ const done=new Set((claims||[]).map(x=>x.mission_code+'|'+x.claim_date));
+ const clicks=Number(stats?.clicks||0),coins=Number(stats?.coins||0);
+ const today=new Date().toLocaleDateString('en-CA');
+ const missions=[
+  {id:'daily_login',name:'Ежедневный вход',desc:'Забери ежедневный бонус',reward:25,daily:true,ready:true},
+  {id:'clicks_100',name:'Первые 100 кликов',desc:'Сделай 100 кликов',reward:100,ready:clicks>=100},
+  {id:'clicks_1000',name:'Тысяча кликов',desc:'Сделай 1000 кликов',reward:500,ready:clicks>=1000},
+  {id:'coins_1000',name:'Копилка',desc:'Накопи 1000 монет',reward:150,ready:coins>=1000}
+ ];
+ list.innerHTML=missions.map(m=>{
+  const key=m.id+'|'+(m.daily?today:'2000-01-01');
+  const claimed=done.has(key);
+  return `<div class="item"><b>${m.name}</b><p class="muted">${m.desc}</p><p>Награда: ${m.reward} 🪙</p><button class="btn" ${claimed||!m.ready?'disabled':''} onclick="claimMission('${m.id}')">${claimed?'Получено':m.ready?'Забрать':'Ещё не выполнено'}</button></div>`;
+ }).join('');
+ const achievements=[
+  ['clicks_100','🥉 Новичок',clicks>=100],
+  ['clicks_1000','🥈 Активный игрок',clicks>=1000],
+  ['coins_1000','💰 Богач',coins>=1000]
+ ];
+ ach.innerHTML=achievements.map(a=>`<div class="item">${a[1]} <span class="pill">${a[2]?'Открыто':'Закрыто'}</span></div>`).join('');
+}
+async function claimMission(code){
+ const {data,error}=await db.rpc('edeo_claim_mission',{p_code:code});
+ if(error){msg('missionMsg','Не удалось получить награду: '+error.message);return}
+ if(!data?.success){msg('missionMsg',data?.message||'Задание недоступно');return}
+ msg('missionMsg',data.message||'Награда получена!');
+ await loadApp();
+ await loadMissions();
+}
+const _edeoMissionShowPage=showPage;
+showPage=function(id){
+ _edeoMissionShowPage(id);
+ if(id==='missions')loadMissions();
+};
 
 </script>
 </body></html>
