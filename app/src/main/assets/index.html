@@ -203,13 +203,15 @@ async function loadApp(){
 }
 async function saveProfile(){
  const username=$('username').value.trim();
- if(username.length<2||username.length>24)return msg('profileMsg','Имя должно содержать от 2 до 24 символов.');
- const {error}=await db.from('profiles').update({username}).eq('id',user.id);
+ if(username.length<2||username.length>24)
+  return msg('profileMsg','Имя должно содержать от 2 до 24 символов.');
+ const {error}=await db.from('profiles')
+  .upsert({id:user.id,username},{onConflict:'id'});
  if(error){
   const duplicate=/duplicate|unique|занят|уже существует/i.test(error.message);
   return msg('profileMsg',duplicate?'Это имя уже занято. Выбери другое.':'Не удалось сохранить: '+error.message);
  }
- profile.username=username;
+ profile={...(profile||{}),id:user.id,username};
  $('profileName').textContent=username;
  $('headName').textContent=username;
  msg('profileMsg','Профиль сохранён.');
@@ -245,6 +247,12 @@ async function loadChat(){
    username:x.username||'Игрок',
    role:String(x.role||'player').toUpperCase()
   });
+ }
+ if(profile?.username){
+  names[user.id]={
+   username:profile.username,
+   role:String(profile.role||'player').toUpperCase()
+  };
  }
  box.innerHTML=(data||[]).map(x=>{
   const person=names[x.user_id]||{username:'Игрок',role:'PLAYER'};
@@ -400,6 +408,12 @@ async function loadChat(){
    role:String(x.role||'player').toUpperCase()
   });
  }
+ if(profile?.username){
+  names[user.id]={
+   username:profile.username,
+   role:String(profile.role||'player').toUpperCase()
+  };
+ }
  box.innerHTML=(data||[]).map(x=>{
   const person=names[x.user_id]||{username:'Игрок',role:'PLAYER'};
   return '<div class="chatmsg"><small>'+esc(person.username)+' · '+esc(person.role)+'</small>'+esc(x.message||'')+'</div>';
@@ -526,14 +540,29 @@ function edeoGameSync() {
 async function edeoRenderShop(){
  const shop=document.getElementById('edeoShop');
  if(!shop||!user)return;
- const {data,error}=await db.rpc('edeo_get_upgrade_levels');
- if(error){shop.textContent='Ошибка магазина: '+error.message;return}
- const levels={};
- (data||[]).forEach(x=>levels[x.upgrade_id]={level:Number(x.level||0),price:Number(x.price||0)});
- shop.innerHTML=EDEO_UPGRADES.map(item=>{
-  const info=levels[item.id]||{level:0,price:item.base};
-  return `<div class="card"><strong>${item.name}</strong><div class="muted">Уровень: ${info.level}</div><div>Цена: <b>${info.price.toLocaleString('ru-RU')} монет</b></div><button class="btn edeo-shop-buy" onclick="buy('${item.id}')" ${edeoGameBusy?'disabled':''}>Купить</button></div>`;
- }).join('');
+ shop.textContent='Загрузка магазина...';
+ try{
+  const result=await Promise.race([
+   db.rpc('edeo_get_upgrade_levels'),
+   new Promise(resolve=>setTimeout(()=>resolve({error:{message:'Превышено время ожидания Supabase'}}),12000))
+  ]);
+  const {data,error}=result;
+  if(error){shop.textContent='Ошибка магазина: '+error.message;return}
+  const levels={};
+  if(Array.isArray(data)){
+   data.forEach(x=>levels[x.upgrade_id]={level:Number(x.level||0),price:Number(x.price||0)});
+  }else{
+   Object.entries(data||{}).forEach(([id,x])=>{
+    levels[id]={level:Number(x?.level||0),price:Number(x?.price||0)};
+   });
+  }
+  shop.innerHTML=EDEO_UPGRADES.map(item=>{
+   const info=levels[item.id]||{level:0,price:Number(item.base||0)};
+   return `<div class="card"><strong>${esc(item.name)}</strong><div class="muted">Уровень: ${info.level}</div><div>Цена: <b>${info.price.toLocaleString('ru-RU')} монет</b></div><button class="btn edeo-shop-buy" onclick="buy('${item.id}')" ${edeoGameBusy?'disabled':''}>Купить</button></div>`;
+  }).join('');
+ }catch(e){
+  shop.textContent='Ошибка магазина: '+(e.message||e);
+ }
 }
 
 async function clicker() {
